@@ -29,6 +29,11 @@ jobs:
 
       - run: npm ci
 
+      # 打包前的质量门：类型检查（含主进程）+ 单元测试。任何一步失败都不产出安装包。
+      - run: npm run typecheck
+
+      - run: npm test
+
       - run: npm run build
 
       - run: npx electron-builder --${{ matrix.platform }} --publish never

@@ -1,0 +1,36 @@
+name: CI
+
+# 每次推送与合并请求都跑：类型检查（渲染端 + 主进程）→ 单元测试。
+# 与 Release 工作流分开：这里不打包，几分钟内给出结论。
+# 主进程类型检查自 2026-12-23 起纳入（tsconfig.electron.json）——此前 electron/ 不在任何 tsconfig 里。
+
+on:
+  push:
+    branches-ignore:
+      # 正式发布由 Release 工作流负责；tag 推送不重复跑
+      - 'release/**'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # 与 Electron 28 内置 Node（18.x）不同：这里跑的是开发工具链（vitest 3 / vite 5）
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: 类型检查（渲染端 + 主进程）
+        run: npm run typecheck
+
+      - name: 单元测试
+        run: npm test
+
+      - name: 构建
+        run: npm run build
