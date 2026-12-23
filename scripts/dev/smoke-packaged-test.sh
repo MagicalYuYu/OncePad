@@ -66,20 +66,30 @@ SHORTCUT=$(node scripts/dev/cdp.mjs $PORT 'window.electronAPI.getConfig().then(c
 [ "$(cat "$H/.config/oncepad/notes/sentinel.json")" = '{"id":"stable-sentinel"}' ] && pass "正式版哨兵笔记未被改动" || fail "正式版哨兵笔记被改动"
 [ "$(cat "$H/.config/oncepad/config.json")" = '{"shortcut":"Ctrl+Alt+STABLE"}' ] && pass "正式版 config.json 未被改动" || fail "正式版 config.json 被改动"
 [ "$(find "$H/.config/oncepad" -type f | wc -l)" = "2" ] && pass "正式版目录内没有新增文件" || { fail "正式版目录内出现新文件："; find "$H/.config/oncepad" -type f; }
-# 按 PID 树终止（xvfb-run → Xvfb、electron），再按可执行路径清掉被挂到 PID 1 的孤儿，最后验证确实清干净。
-# 只杀树不够：Electron 子进程在父进程退出后可能被 reparent（2026-12-23 CI 实测），按路径再扫一遍。
+# 收尾清理，分三步：
+#   1) 按 PID 树终止（xvfb-run → Xvfb、electron）
+#   2) 等主进程退出
+#   3) 轮询几秒：反复按可执行路径清掉被 reparent 到 PID 1 的孤儿，直到连续两轮数为 0
+# 只做 1) 不够：Electron 子进程在父进程退出过程中可能被挂到 PID 1（2026-12-23 CI 多次实测），
+# 而且它出现的时机晚于主进程退出——按路径扫一遍就断言会漏掉它。
 oncepad_kill_tree "$APP_JOB"
-oncepad_kill_by_exe "$EXE"
 oncepad_wait_dead 5 "$APP_JOB" >/dev/null 2>&1 || true
 if kill -0 "$APP_JOB" 2>/dev/null; then fail "应用进程未能终止（PID $APP_JOB）"; else pass "应用进程树已全部退出（无残留）"; fi
-# 排除掉本脚本自身的命令行（它在 CI 里可能带有 oncepad 字样），只数「不是本脚本」的进程
-LEFTOVER_LIST=$(ps -eo pid,ppid,args | grep -E "[o]ncepad-test --no-sandbox|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run|[/]bin/sh /usr/bin/xvfb-run.*oncepad" | grep -v "smoke-packaged-test" || true)
+
+LEFTOVER_LIST=""
+quiet_rounds=0
+for _ in $(seq 1 40); do          # 最长 20 秒
+  oncepad_kill_by_exe "$EXE" >/dev/null
+  LEFTOVER_LIST=$(ps -eo pid,ppid,args | grep -E "[o]ncepad-test --no-sandbox|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run|[/]bin/sh /usr/bin/xvfb-run.*oncepad" | grep -v "smoke-packaged-test" || true)
+  if [ -z "$LEFTOVER_LIST" ]; then quiet_rounds=$((quiet_rounds + 1)); else quiet_rounds=0; fi
+  [ "$quiet_rounds" -ge 2 ] && break
+  sleep 0.5
+done
 LEFTOVER=$(printf '%s' "$LEFTOVER_LIST" | grep -c . || true)
 if [ "$LEFTOVER" = "0" ]; then
   pass "没有残留的 electron / Xvfb 进程"
 else
-  fail "有 $LEFTOVER 个残留进程："
-  # 把进程打出来，CI 上才看得到是什么（服务器上复现不出来）
+  fail "有 $LEFTOVER 个残留进程（已等待 20 秒仍存在）："
   printf '%s\n' "$LEFTOVER_LIST" | sed 's/^/      /'
 fi
 
