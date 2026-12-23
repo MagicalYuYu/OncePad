@@ -139,6 +139,23 @@ body {
   z-index: 51;
 }
 
+/* 测试版标识：标题栏左侧的琥珀色徽标，截图与正式版一眼可分（数据目录与正式版相互独立） */
+.channel-badge {
+  align-self: center;
+  margin: 0 6px 0 2px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #f5a524;
+  color: #1f1f28;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  user-select: none;
+  cursor: help;
+}
+
 .titlebar-buttons {
   display: flex;
   gap: 4px;

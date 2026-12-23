@@ -26,7 +26,9 @@
     "copyPathNoFile": "Open a file first",
     "minimize": "Réduire",
     "maximize": "Agrandir",
-    "restore": "Restaurer"
+    "restore": "Restaurer",
+    "testChannel": "Version de test",
+    "testChannelBadgeTitle": "Cette version de test cohabite avec la version stable et conserve ses données dans un dossier séparé."
   },
   "editor": {
     "placeholder": "Écrivez ici...",

@@ -176,6 +176,8 @@ export interface ElectronAPI {
   deleteHistoryEntry: (id: string) => Promise<HistoryEntry[]>
   copyToClipboard: (text: string) => Promise<void>
   syncText: (text: string) => Promise<void>
+  /** 发布渠道：正式版 'stable' / 测试版 'test'（构建期常量，见 electron/channel.ts） */
+  appChannel: 'stable' | 'test'
   getConfig: () => Promise<AppConfig>
   setShortcut: (shortcut: string) => Promise<boolean>
   setLocalShortcut: (name: 'new' | 'copy' | 'recentFiles', shortcut: string) => Promise<boolean>

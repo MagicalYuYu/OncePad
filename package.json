@@ -8,12 +8,14 @@
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && tsc -p tsconfig.electron.json && vite build",
     "preview": "vite preview",
     "start": "electron .",
     "dist": "npm run build && electron-builder --publish never",
     "build:win": "electron-builder --win --publish never",
-    "build:dir": "electron-builder --dir --publish never"
+    "build:dir": "electron-builder --dir --publish never",
+    "typecheck": "tsc && tsc -p tsconfig.electron.json",
+    "smoke:channel": "bash scripts/dev/smoke-channel.sh"
   },
   "build": {
     "appId": "com.oncepad.app",

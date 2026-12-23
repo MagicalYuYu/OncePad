@@ -26,7 +26,9 @@
     "copyPathNoFile": "Open a file first",
     "minimize": "Свернуть",
     "maximize": "Развернуть",
-    "restore": "Восстановить"
+    "restore": "Восстановить",
+    "testChannel": "Тестовая версия",
+    "testChannelBadgeTitle": "Эта тестовая версия работает параллельно со стабильной и хранит данные в отдельной папке."
   },
   "editor": {
     "placeholder": "Пишите здесь...",

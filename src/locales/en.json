@@ -26,7 +26,9 @@
     "copyPathNoFile": "Open a file first",
     "minimize": "Minimize",
     "maximize": "Maximize",
-    "restore": "Restore"
+    "restore": "Restore",
+    "testChannel": "Test build",
+    "testChannelBadgeTitle": "This test build runs side by side with the stable version and keeps its data in a separate folder."
   },
   "editor": {
     "placeholder": "Type here...",

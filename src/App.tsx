@@ -31,6 +31,12 @@ import { RecentFilesPalette, type RecentFileEntry } from './components/RecentFil
 
 function App() {
   const { t, i18n } = useTranslation()
+  // 发布渠道：测试版与正式版并存（数据目录相互独立），界面据此显示标识并隐藏不适用的设置项
+  const isTestChannel = window.electronAPI.appChannel === 'test'
+  useEffect(() => {
+    // 测试版的窗口标题带后缀，任务栏里与正式版一眼可分
+    document.title = isTestChannel ? `OncePad（${t('titlebar.testChannel', '测试版')}）` : 'OncePad'
+  }, [isTestChannel, t])
   // === 编辑器状态 ===
   // v1.3.2 bug 修复：HTML textarea 浏览器自动把 \r\n normalize 为 \n。
   // 如果 React state 保留 CRLF，match.start 偏移会大于 ta.value.length
@@ -2433,6 +2439,14 @@ function App() {
       {/* Titlebar */}
       <div className="titlebar">
         <div className="titlebar-left">
+          {isTestChannel && (
+            <span
+              className="channel-badge"
+              title={t('titlebar.testChannelBadgeTitle', '这是与正式版并存的测试版，数据目录相互独立')}
+            >
+              {t('titlebar.testChannel', '测试版')}
+            </span>
+          )}
           {/* v1.1.0：文件菜单按钮 */}
           <div className="file-menu-wrap">
             <button
@@ -2832,6 +2846,7 @@ function App() {
         {/* Settings panel — 拆分为独立组件 SettingsPanel，所有 state/handlers 通过 props 传入 */}
         {showSettings && (
           <SettingsPanel
+            isTestChannel={isTestChannel}
             activeTab={settingsTab}
             onTabChange={setSettingsTab}
             language={language}

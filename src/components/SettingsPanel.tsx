@@ -54,6 +54,8 @@ interface SettingsPanelProps {
   onDraftTtlDaysChange: (e: React.ChangeEvent<HTMLSelectElement>) => void
   autoLaunch: boolean
   autoLaunchHidden: boolean
+  /** 测试版渠道：隐藏开机自启与文件关联（测试版不注册这些系统级项，见 electron/channel.ts） */
+  isTestChannel: boolean
   onAutoLaunchChange: (enabled: boolean) => void
   onAutoLaunchHiddenChange: (hidden: boolean) => void
   blurToHide: boolean
@@ -426,7 +428,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 <option value={365}>{t('settings.draftTtl1Year', '1 年')}</option>
               </select>
             </div>
-            <div className="settings-item">
+            {!props.isTestChannel && <div className="settings-item">
               <div className="settings-row">
                 <div>
                   <div className="settings-label">{t('settings.autoLaunch', '开机自启')}</div>
@@ -456,7 +458,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
                   </label>
                 </div>
               )}
-            </div>
+            </div>}
             <div className="settings-item">
               <div className="settings-row">
                 <div>
@@ -1078,12 +1080,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
               >
                 {t('settings.tabAdvanced', '高级')}
               </button>
-              <button
+              {!props.isTestChannel && <button
                 className={`management-subtab ${managementSubTab === 'fileAssociation' ? 'active' : ''}`}
                 onClick={() => setManagementSubTab('fileAssociation')}
               >
                 {t('settings.tabFileAssociation', '文件关联')}
-              </button>
+              </button>}
             </div>
             {managementSubTab === 'workspace' && (
               <WorkspaceManager

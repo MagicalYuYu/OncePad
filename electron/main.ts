@@ -4,6 +4,17 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { exec } from 'node:child_process'
 import fontList from 'font-list'
+import {
+  APP_DISPLAY_NAME,
+  DEFAULT_TOGGLE_SHORTCUT,
+  IS_TEST_CHANNEL,
+  TEST_USER_DATA_DIR_NAME,
+  forbiddenUserDataDirNameInTest,
+} from './channel'
+// 数据类型统一从渲染进程的 types.d.ts 导入，主进程不再维护一份拷贝。
+// 2026-12-23 之前这里有一份重复定义，已与渲染端漂移（渲染端补了 Note.pinned、
+// navbarButtons.recentFiles|copyPath，主进程这份没跟上），导致置顶与导航栏按钮在主进程里类型不符。
+import type { AppConfig as Config, Note, NoteIndexEntry, NoteColor, NoteType, NoteFormat, TrashNoteEntry, Workspace, Tag, NoteQuery } from '../src/types'
 
 process.env.DIST = path.join(__dirname, '../dist-renderer')
 
@@ -40,6 +51,32 @@ if (customUserDataDir) {
   // app.getPath('appData') 返回系统级路径（不依赖 userData），此处调用安全。
   const devUserDataPath = path.join(app.getPath('appData'), 'OncePad-Dev')
   app.setPath('userData', devUserDataPath)
+} else if (IS_TEST_CHANNEL) {
+  // 测试版：独立应用名 + 独立数据目录，绝不与正式版共用任何状态。
+  // 必须在首次使用 app.getPath('userData') 之前设置（与上面的 --user-data-dir 同理）。
+  app.setName(APP_DISPLAY_NAME)
+  app.setPath('userData', path.join(app.getPath('appData'), TEST_USER_DATA_DIR_NAME))
+}
+
+// 测试版硬护栏：数据目录无论来自默认值还是 --user-data-dir，
+// 只要落在正式版（或旧品牌 one-time-editor）的目录上，就拒绝启动，避免读写正式数据。
+// 见 docs/测试版通道.md 的「正式数据零变化」验收项。
+const forbiddenDirName = forbiddenUserDataDirNameInTest(app.getPath('userData'), path.basename)
+if (forbiddenDirName !== null) {
+  // 只向标准流输出：此刻 userData 指向正式版目录，任何落盘（包括日志）都算「碰了正式数据」。
+  // 打包后的主进程里 console.error 的流向不确定，两个流都写，保证至少一处能看到。
+  // showErrorBox 是 ready 之前唯一可用的对话框，且同步阻塞——它挡在 whenReady 注册之前，
+  // 所以正常启动流程（建目录、迁移、清理过期草稿）一律不会执行。
+  const guardMessage =
+    `[OncePad] 测试版拒绝启动：数据目录指向正式版/旧品牌目录（${forbiddenDirName}）：` + app.getPath('userData')
+  console.error(guardMessage)
+  console.log(guardMessage)
+  dialog.showErrorBox(
+    `${APP_DISPLAY_NAME}：拒绝启动`,
+    `测试版不允许使用正式版的数据目录：\n${app.getPath('userData')}\n\n` +
+      '请去掉 --user-data-dir 参数（或换一个目录）后重新启动。正式版数据未被读写。'
+  )
+  app.exit(1)
 }
 
 // Config and history file paths
@@ -121,81 +158,13 @@ function getDraftTtlMs(days: number): number {
 
 const defaultMod = 'Control'
 // v1.1.0：默认快捷键调整为 Alt+Q（单手可触），新建/复制默认为空（用户按需配置）
-const defaultShortcut = 'Alt+Q'
+const defaultShortcut = DEFAULT_TOGGLE_SHORTCUT
 const defaultNewShortcut = ''
 const defaultCopyShortcut = ''
 // v1.3.0 需求 3：默认 Ctrl+Shift+O 唤起历史文件面板（用户可在设置里改）
 const defaultRecentFilesShortcut = 'Control+Shift+O'
 
 const shortcutValidator = /^(Command|Control|Alt|Shift|Meta|Super)(\+(Command|Control|Alt|Shift|Meta|Super))*\+[A-Za-z0-9]$/
-
-interface Config {
-  shortcut: string
-  newShortcut: string
-  copyShortcut: string
-  // v1.3.0 需求 3：历史打开文件面板快捷键（默认 Ctrl+Shift+O）
-  recentFilesShortcut?: string
-  alwaysOnTop: boolean
-  indentType: 'space' | 'tab'
-  indentSize: number
-  fontEn: string
-  fontCn: string
-  fontSize: number
-  fontSplit: boolean
-  uiScale: number
-  language: string
-  // 窗口尺寸/位置记忆（用户调整后持久化，下次启动恢复）
-  windowBounds?: { x: number; y: number; width: number; height: number }
-  // 关闭最后一个窗口时的行为：hide=隐藏到托盘（默认），confirm=弹窗确认退出，quit=直接退出
-  closeLastWindowBehavior?: 'hide' | 'confirm' | 'quit'
-  // 草稿自动清理时长（天）：1/2/3/7，默认 3 天
-  draftTtlDays?: number
-  // 开机自启：默认关闭，用户勾选后系统开机时自动启动
-  autoLaunch?: boolean
-  // 开机自启后隐藏到后台：仅当 autoLaunch=true 时生效，启动后不显示窗口
-  autoLaunchHidden?: boolean
-  // v1.4.0：显示系统原生标题栏（重启应用后生效）；false=WinUI 3 风格内置标题栏
-  showSystemWindow?: boolean
-  // 失焦自动隐藏：窗口失去焦点时自动隐藏到托盘（可配置，默认关闭）
-  blurToHide?: boolean
-  // v1.3.2：隐藏窗口时自动复制文本到剪贴板（含 Alt+Q 唤起/隐藏切换，默认开启）
-  copyOnHide?: boolean
-  // 默认新建笔记工作区 ID（空字符串=默认工作区，新建笔记自动归入此工作区）
-  defaultWorkspaceId?: string
-  // 行号显示：在编辑区最左侧显示行号（默认关闭，方便代码类文件阅读）
-  showLineNumbers?: boolean
-  // 行号模式：logical=逻辑行号（按换行符分割，不回车算同行，适合代码），visual=视觉行号（软换行后每行都编号，适合阅读）
-  lineNumberMode?: 'logical' | 'visual'
-  // 编辑器行高：默认 1.7，范围 1.2-2.4
-  editorLineHeight?: number
-  // 编辑器内边距（px）：默认 24，范围 8-48
-  editorPadding?: number
-  // 缩略图（minimap）：在编辑区右侧显示文档缩略图，支持快速跳转（默认关闭）
-  showMinimap?: boolean
-  // 导航栏按钮显示/隐藏配置：用户可自定义导航栏上哪些按钮可见
-  // 所有按钮默认显示，用户可在设置面板"外观"中关闭不需要的按钮
-  navbarButtons?: {
-    pin: boolean      // 收藏按钮
-    color: boolean    // 颜色标记按钮
-    newBtn: boolean   // 新建按钮
-    copy: boolean     // 复制按钮
-    notes: boolean    // 笔记列表按钮
-    settings: boolean // 设置按钮
-  }
-  // v1.1.0：是否显示调试面板（默认 false，用户在管理标签页启用）
-  showDebugTab?: boolean
-  // v1.1.0：序号补全开关（VS Code 风格 inline suggestion，默认 false，用户手动开启）
-  enableSequenceSuggestion?: boolean
-  // v1.1.0：序号补全接受方式（方案 B：仅 Tab/Enter，移除"继续输入即接受"）
-  // Tab 键接受建议
-  seqAcceptOnTab?: boolean
-  // Enter 键接受建议（注意：启用后双回车退出列表行为将改变）
-  seqAcceptOnEnter?: boolean
-  // v1.2.0 P0-A：链接点击行为（direct=直接系统浏览器打开，ask=弹窗询问）
-  linkClickBehavior?: 'direct' | 'ask'
-  // v1.2.0 P0-B：已启用的文件关联分组 ID 列表（用户在设置中手动开启，动态注册到注册表）
-  fileAssociationGroups?: string[]
-}
 
 interface HistoryEntry {
   id: string
@@ -301,70 +270,8 @@ function ignoreNextWatcherEvent(windowId: number, filePath: string) {
 
 
 // ===== 笔记存储相关类型（Task 1 新增，与 types.d.ts 保持一致） =====
-type NoteColor = 'default' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple'
-type NoteType = 'draft' | 'pin'
-type NoteFormat = 'plain' | 'md'
-
-interface Note {
-  id: string              // UUID v4
-  title: string           // 自动截取首行，可手动修改
-  content: string         // 正文内容
-  type: NoteType          // 草稿 / 收藏
-  tags: string[]          // 标签 ID 数组
-  color: NoteColor        // 颜色标记
-  workspace: string       // 所属工作区 ID（空字符串=默认区）
-  createdAt: string       // ISO 8601
-  updatedAt: string       // ISO 8601
-  expiresAt: string | null // 草稿=创建时间+3天，收藏=null
-  format: NoteFormat      // 纯文本 / Markdown
-}
-
-interface NoteIndexEntry {
-  id: string
-  title: string
-  type: NoteType
-  color: NoteColor
-  tags: string[]
-  workspace: string
-  updatedAt: string
-  expiresAt: string | null
-}
-
 // ===== 回收站条目类型（回收站机制新增） =====
 // 笔记删除后移入回收站，保留 24 小时，过期后自动永久删除
-interface TrashNoteEntry {
-  id: string              // 原笔记 ID
-  title: string
-  type: NoteType
-  color: NoteColor
-  tags: string[]
-  workspace: string
-  format: NoteFormat
-  deletedAt: string       // 删除时间（ISO 8601）
-  expiresAt: string       // 回收站过期时间（deletedAt + 24h）
-}
-
-interface Workspace {
-  id: string
-  name: string
-  icon: string            // emoji 图标
-  createdAt: string
-}
-
-interface Tag {
-  id: string
-  name: string
-  color: string
-  usageCount: number
-}
-
-interface NoteQuery {
-  workspaceId?: string
-  type?: NoteType
-  tagId?: string
-  searchKeyword?: string
-}
-
 // ===== v1.2.0 P0-B：可选文件关联分组配置 =====
 // 默认关联的 8 个后缀（.md/.markdown/.txt/.text/.log/.json/.yml/.yaml）通过 package.json
 // fileAssociations 静态注册（安装时写入注册表）。
@@ -569,6 +476,8 @@ function loadConfig(): Config {
       copy: true,
       notes: true,
       settings: true,
+      recentFiles: true,
+      copyPath: true,
     },
     // v1.2.0 P0-A：默认直接用系统浏览器打开链接
     linkClickBehavior: 'direct',
@@ -1105,10 +1014,13 @@ function migrateHistoryToNotes() {
     // 创建 notes/ 目录
     fs.mkdirSync(notesDir, { recursive: true })
     // 将每条记录转为 Note 对象并保存
+    // 草稿过期时长取自用户配置；读不到配置时按默认值 3 天
+    const draftTtlDays = loadConfig().draftTtlDays ?? 3
     for (const entry of history) {
       const createdAt = entry.createdAt || new Date().toISOString()
       // 草稿过期时间 = 创建时间 + draftTtlDays 天（v1.2.0 #6：使用 getDraftTtlMs 统一计算）
-      const ttlMs = getDraftTtlMs(config.draftTtlDays || 3)
+      // 此处原先引用了不存在的 config 变量（v1.2.0 引入），迁移一旦真正执行就会抛异常并中断后续启动流程
+      const ttlMs = getDraftTtlMs(draftTtlDays)
       const expiresAt = new Date(new Date(createdAt).getTime() + ttlMs).toISOString()
       // title = text 首行截取前60字符
       const firstLine = (entry.text || '').split('\n')[0] || ''
@@ -1393,7 +1305,7 @@ function createTray() {
   }
 
   tray = new Tray(trayImage)
-  tray.setToolTip('OncePad')
+  tray.setToolTip(APP_DISPLAY_NAME)
 
   // 右键菜单：显示窗口 / 新建笔记 / 退出
   const contextMenu = Menu.buildFromTemplate([
@@ -1593,7 +1505,7 @@ function createWindow(config: Config, filePath?: string) {
 
   // 编辑器右键菜单：剪切/复制/粘贴/全选（原生 Electron Menu）
   newWin.webContents.on('context-menu', (_event, params) => {
-    const hasSelection = params.selectionText && params.selectionText.length > 0
+    const hasSelection = !!params.selectionText && params.selectionText.length > 0
     const hasClipboard = clipboard.readText().length > 0
     const menu = Menu.buildFromTemplate([
       { label: '剪切', role: 'cut', enabled: hasSelection && params.editFlags.canCut },
@@ -1602,7 +1514,7 @@ function createWindow(config: Config, filePath?: string) {
       { type: 'separator' },
       { label: '全选', role: 'selectAll', enabled: params.editFlags.canSelectAll },
     ])
-    menu.popup(newWin)
+    menu.popup({ window: newWin })
   })
 
   // v1.2.0 P0-A Layer 1：拦截窗口内导航（根本防御）
@@ -1724,13 +1636,27 @@ function registerShortcut(config: Config) {
   globalShortcut.unregisterAll()
   // v1.1.0：空字符串快捷键跳过注册（新建/复制默认为空）
   if (!config.shortcut) return
+  // globalShortcut.register() 被占用时不抛异常、只返回 false
+  // （最常见的原因：另一个程序——例如正在运行的正式版——已经注册了同一组合键）。
+  let registered = false
   try {
-    globalShortcut.register(config.shortcut, toggleWindow)
+    registered = globalShortcut.register(config.shortcut, toggleWindow)
   } catch {
-    // fallback 也使用 Alt+Q（不再用 Control+J）
+    registered = false
+  }
+  if (!registered && config.shortcut !== DEFAULT_TOGGLE_SHORTCUT) {
+    // 备用组合键（正式版与测试版的默认值不同，见 channel.ts）
     try {
-      globalShortcut.register(defaultShortcut, toggleWindow)
-    } catch {}
+      registered = globalShortcut.register(DEFAULT_TOGGLE_SHORTCUT, toggleWindow)
+    } catch {
+      registered = false
+    }
+  }
+  if (!registered) {
+    writeErrorLog(
+      'ERROR',
+      `全局快捷键注册失败：${config.shortcut}（备用 ${DEFAULT_TOGGLE_SHORTCUT} 也失败）——组合键可能已被其它程序占用，请到设置里换一个。`
+    )
   }
 }
 
@@ -1808,7 +1734,10 @@ app.whenReady().then(() => {
   // 原因：package.json name 从 one-time-editor 改为 oncepad，
   // 导致 Electron app.getPath('userData') 路径变更，用户数据无法访问。
   // 启动时检测旧路径，自动迁移所有用户数据到新路径，避免用户数据丢失。
-  migrateFromOldAppName()
+  // 测试版不执行：空数据目录会让它把旧应用的数据复制进来，还会向旧目录写迁移标记。
+  if (!IS_TEST_CHANNEL) {
+    migrateFromOldAppName()
+  }
 
   // Task 2: 旧数据迁移（history.json → notes/）
   migrateHistoryToNotes()
@@ -2179,6 +2108,12 @@ app.whenReady().then(() => {
 
   // 设置开机自启：调用系统 API 注册/取消登录项
   ipcMain.handle('set-auto-launch', (_event, enabled: boolean, hidden: boolean) => {
+    // 测试版不注册开机自启：登录项按应用名登记，测试版不应出现在用户的启动项里，
+    // 更不能在用户不知情的情况下改写正式版的登录项。
+    if (IS_TEST_CHANNEL) {
+      writeErrorLog('WARN', 'set-auto-launch refused: not available in the test channel')
+      return false
+    }
     const config = loadConfig()
     config.autoLaunch = enabled === true
     config.autoLaunchHidden = hidden === true
@@ -2339,6 +2274,11 @@ app.whenReady().then(() => {
   // v1.2.0 P0-B：设置文件关联分组（动态注册/注销 Windows 注册表）
   // 仅 Windows 平台支持；开发模式下跳过注册表操作（exePath 指向 electron.exe 而非 OncePad.exe）
   ipcMain.handle('set-file-association-group', async (_event, groupId: string, enabled: boolean) => {
+    // 测试版不注册文件关联：关联项使用 OncePad.* 的 ProgID，与正式版同名，
+    // 测试版一旦写入会直接改写正式版的注册表项。
+    if (IS_TEST_CHANNEL) {
+      return { success: false, error: '测试版不支持文件关联' }
+    }
     if (process.platform !== 'win32') {
       return { success: false, error: '仅支持 Windows 平台' }
     }

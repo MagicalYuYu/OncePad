@@ -26,7 +26,9 @@
     "copyPathNoFile": "请先打开文件",
     "minimize": "最小化",
     "maximize": "最大化",
-    "restore": "还原"
+    "restore": "还原",
+    "testChannel": "测试版",
+    "testChannelBadgeTitle": "这是与正式版并存的测试版，数据目录相互独立。"
   },
   "editor": {
     "placeholder": "在此输入...",

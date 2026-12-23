@@ -1,0 +1,18 @@
+{
+  "//": "主进程与预加载脚本的类型检查。此前 electron/ 不在任何 tsconfig 的 include 里，类型错误要到打包时才暴露（2026-12-23 批次 1 纳入）。",
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": ["node"]
+  },
+  "include": ["electron/**/*.ts"]
+}

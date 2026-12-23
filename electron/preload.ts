@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { IpcRendererEvent } from 'electron'
 import type { Note, NoteQuery } from '../src/types'
+import { APP_CHANNEL } from './channel'
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  // 发布渠道（'stable' | 'test'）：测试版的界面据此显示标识、隐藏不适用的设置项
+  appChannel: APP_CHANNEL,
   getHistory: () => ipcRenderer.invoke('get-history'),
   saveToHistory: (text: string) => ipcRenderer.invoke('save-to-history', text),
   deleteHistoryEntry: (id: string) => ipcRenderer.invoke('delete-history-entry', id),

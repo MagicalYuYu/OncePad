@@ -26,7 +26,9 @@
     "copyPathNoFile": "Open a file first",
     "minimize": "最小化",
     "maximize": "最大化",
-    "restore": "元に戻す"
+    "restore": "元に戻す",
+    "testChannel": "テスト版",
+    "testChannelBadgeTitle": "正式版と並行して動作するテスト版です。データは別のフォルダに保存されます。"
   },
   "editor": {
     "placeholder": "ここに入力...",

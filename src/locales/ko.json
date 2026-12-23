@@ -26,7 +26,9 @@
     "copyPathNoFile": "Open a file first",
     "minimize": "최소화",
     "maximize": "최대화",
-    "restore": "복원"
+    "restore": "복원",
+    "testChannel": "테스트 버전",
+    "testChannelBadgeTitle": "정식 버전과 나란히 실행되는 테스트 버전이며, 데이터는 별도 폴더에 저장됩니다."
   },
   "editor": {
     "placeholder": "여기에 입력하세요...",
