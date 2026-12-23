@@ -6,7 +6,7 @@ import type { Note, NoteIndexEntry, NoteColor, NoteType, NoteFormat, Workspace, 
 import { renderMarkdown, detectMarkdownSyntax } from './lib/markdown'
 import { matchShortcut, formatShortcut, detectShortcutConflict, matchesShortcutString } from './lib/shortcuts'
 import { sortNotes, isExpiringSoon, getDraftTtlMs, type SortBy } from './lib/notes'
-import { DEFAULT_TOGGLE_SHORTCUT, DEFAULT_NEW_SHORTCUT, DEFAULT_COPY_SHORTCUT, NOTE_COLORS, COLOR_HEX } from './lib/constants'
+import { DEFAULT_NEW_SHORTCUT, DEFAULT_COPY_SHORTCUT, NOTE_COLORS, COLOR_HEX } from './lib/constants'
 import { normalizeFontName } from './lib/format'
 import { useAutoSave } from './hooks/useAutoSave'
 import { SettingsPanel, type SettingsTab, type ShortcutTarget } from './components/SettingsPanel'
@@ -1270,10 +1270,11 @@ function App() {
 
   // 快捷键恢复默认
   const handleResetToggleShortcut = useCallback(async () => {
-    const success = await window.electronAPI.setShortcut(DEFAULT_TOGGLE_SHORTCUT)
-    if (success) {
-      setToggleShortcut(DEFAULT_TOGGLE_SHORTCUT)
-      setToggleShortcutInput(DEFAULT_TOGGLE_SHORTCUT)
+    // 默认值由主进程按渠道决定（正式版 Alt+Q / 测试版 Alt+Shift+Q），渲染层不再自己持有
+    const shortcut = await window.electronAPI.resetShortcut()
+    if (typeof shortcut === 'string' && shortcut) {
+      setToggleShortcut(shortcut)
+      setToggleShortcutInput(shortcut)
     }
   }, [])
 

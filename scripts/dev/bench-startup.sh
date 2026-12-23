@@ -11,6 +11,7 @@ REPS=${1:-5}
 WORK=$(mktemp -d /tmp/oncepad-startup.XXXXXX)
 trap 'pkill -f "remote-debugging-port=937[0-9]" 2>/dev/null' EXIT
 cd "$ROOT"
+source "$ROOT/scripts/dev/lib.sh"
 
 gen_data() {  # 复用 bench-baseline.sh 的生成逻辑
   python3 - "$1" "$2" <<'PY'
@@ -40,7 +41,7 @@ bench_once() {  # $1=home  $2=port  → 输出 "进程到CDP ms, 页面可交互
   rm -rf "$home/.config/oncepad/Cache" "$home/.config/oncepad/Code Cache" "$home/.config/oncepad/GPUCache" 2>/dev/null
   local t0 t1 t2
   t0=$(date +%s%N)
-  HOME="$home" xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port=$port >"$home.out.log" 2>"$home.err.log" &
+  oncepad_run_in_sandbox "$home" xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port=$port >"$home.out.log" 2>"$home.err.log" &
   for _ in $(seq 1 200); do
     curl -sS -m 1 "http://127.0.0.1:$port/json" 2>/dev/null | grep -q '"page"' && break; sleep 0.05
   done

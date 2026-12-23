@@ -31,6 +31,8 @@ module.exports = {
   // 可执行文件名。electron-builder 在 Windows/macOS 默认取 productName，但 Linux 出于兼容仍取 package.json
   // 的 name 小写（app-builder-lib/linuxPackager.js）——不显式指定的话，Linux 上测试版与正式版的可执行文件同名。
   executableName: 'oncepad-test',
+  // 产物文件名带 Test。注意 electron-builder 的宏里**没有**「安装包/便携版」这个维度（两个 Windows 目标的 ${ext} 都是 exe），
+  // 所以不能靠一个全局模板区分——nsis 与 portable 各自在下面的 win.nsis / win.portable 里指定。红队 M-4。
   artifactName: 'OncePad-Test-${version}-${os}.${ext}',
   directories: { ...base.directories, output: 'release-test' },
 
@@ -39,17 +41,35 @@ module.exports = {
 
   nsis: {
     ...base.nsis,
-    // 不引用会清理正式版 ProgID 的自定义脚本
-    include: undefined,
+    artifactName: 'OncePad-Test-${version}-${os}-Setup.${ext}',
+    // 必须是 null，不能是 undefined。electron-builder 的 getResource()（platformPackager.js:582-592）
+    // 对 undefined 的处理是「回落到 build/ 下的默认文件名 installer.nsh」——那个脚本会被照样打进包里，
+    // 它的 customUnInstall 会删掉正式版动态注册的 5 组文件关联。只有 null 才让它返回 null（不使用任何脚本）。
+    // 2026-12-23 红队审计 B-2。由 tests/build-config.test.ts 断言守住。
+    include: null,
     shortcutName: TEST_PRODUCT_NAME,
     installerIcon: path.join(__dirname, 'build/test/icon.ico'),
     uninstallerIcon: path.join(__dirname, 'build/test/icon.ico'),
-    // 测试版卸载时连同自己的数据目录一起删除（正式版刻意保留用户数据；测试版数据可丢弃）
-    deleteAppDataOnUninstall: true,
+    // 必须为 false。electron-builder 的卸载模板在它为 true 时执行三条 RMDir /r：
+    //   $APPDATA\<可执行文件名>、$APPDATA\<产品名>、$APPDATA\<package.json 的 name>
+    // 最后一个是 "oncepad"——两个渠道相同——也就是**正式版**的数据目录（templates/nsis/uninstaller.nsh:232-245，
+    // 且普通卸载时该开关被无条件置 1，没有勾选框）。而测试版真正的数据目录 OncePad-Test 根本不在这三条里。
+    // 2026-12-23 红队审计 B-1。测试版数据如需清理，由用户手动删除 %APPDATA%\OncePad-Test。
+    deleteAppDataOnUninstall: false,
   },
 
   win: { ...base.win, icon: path.join(__dirname, 'build/test/icon.ico') },
-  mac: { ...base.mac, icon: path.join(__dirname, 'build/test/icon.icns') },
+
+  // Windows 两个目标（nsis 安装包 / portable 便携版）的产物名必须不同，否则后打的覆盖先打的（红队 M-4）。
+  // electron-builder 的宏没有「安装包/便携版」维度，只能在各目标上分别指定；nsis/portable 是**顶层**配置，
+  // 不是 win 的子项（放进去会被 schema 校验拒绝，且报错只说 "configuration.win should be one of these: null"）。
+  portable: {
+    ...(base.portable || {}),
+    artifactName: 'OncePad-Test-${version}-${os}-Portable.${ext}',
+  },
+  // macOS 图标：electron-builder 接受一个 PNG 目录，打包时自行合成 .icns
+  // （直接指向不存在的 .icns 会静默回落到 Electron 默认图标——红队 M-5）
+  mac: { ...base.mac, icon: path.join(__dirname, 'build/test/icon.iconset') },
   linux: { ...base.linux, icon: path.join(__dirname, 'build/test/icon.png') },
 
   extraResources: [

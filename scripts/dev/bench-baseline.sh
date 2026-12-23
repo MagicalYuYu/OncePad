@@ -13,6 +13,7 @@ OUT="$WORK/results.txt"
 : >"$OUT"
 trap 'pkill -f "remote-debugging-port=936[0-9]" 2>/dev/null' EXIT
 cd "$ROOT"
+source "$ROOT/scripts/dev/lib.sh"
 
 # 生成 count 条草稿到 $1/notes/，并写 index.json。正文约 1.2KB，标题带中文序号，贴近真实分布。
 gen_data() {
@@ -49,7 +50,7 @@ for n in $COUNTS; do
   gen_data "$H" "$n" | tee -a "$OUT"
   PORT=936$((n % 7))
   mkdir -p "$H"
-  HOME="$H" xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port=$PORT >"$H.out.log" 2>"$H.err.log" &
+  oncepad_run_in_sandbox "$H" xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port=$PORT >"$H.out.log" 2>"$H.err.log" &
   for i in $(seq 1 60); do sleep 1; curl -sS -m 2 "http://127.0.0.1:$PORT/json" 2>/dev/null | grep -q '"page"' && break; done
   # 给应用留出启动期清理过期草稿等后台工作的时间
   sleep 3

@@ -15,6 +15,7 @@ pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; FAIL=1; }
 
 cd "$ROOT"
+source "$ROOT/scripts/dev/lib.sh"
 [ -x "$EXE" ] && pass "可执行文件存在且名为 oncepad-test（与正式版不同名）" || { fail "未找到 $EXE"; exit 1; }
 
 echo "== 1. 包内配置 =="
@@ -52,8 +53,8 @@ H="$WORK/home"
 mkdir -p "$H/.config/oncepad/notes"
 echo '{"id":"stable-sentinel"}' >"$H/.config/oncepad/notes/sentinel.json"
 echo '{"shortcut":"Ctrl+Alt+STABLE"}' >"$H/.config/oncepad/config.json"
-# setsid：让 xvfb-run（及其子进程 Xvfb、electron）成为独立进程组，结束时 kill 整组——否则会留下孤儿 Xvfb
-HOME="$H" setsid xvfb-run -a -s "-screen 0 1280x800x24" "$EXE" --no-sandbox --remote-debugging-port=$PORT >"$WORK/out.log" 2>"$WORK/err.log" &
+# 沙箱启动（见 lib.sh）；env 自身即进程组组长，结束时 kill -- -$! 带走整组
+oncepad_run_in_sandbox "$H" xvfb-run -a -s "-screen 0 1280x800x24" "$EXE" --no-sandbox --remote-debugging-port=$PORT >"$WORK/out.log" 2>"$WORK/err.log" &
 APP_JOB=$!
 for _ in $(seq 1 40); do sleep 1; curl -sS -m 2 http://127.0.0.1:$PORT/json 2>/dev/null | grep -q '"page"' && break; done
 kill -0 $APP_JOB 2>/dev/null && pass "应用进程已启动并存活" || { fail "应用进程启动后退出（见 $WORK/err.log）"; cat "$WORK/err.log" | grep -v "UNDICI\|trace-warnings" | head -5; }
@@ -65,7 +66,11 @@ SHORTCUT=$(node scripts/dev/cdp.mjs $PORT 'window.electronAPI.getConfig().then(c
 [ "$(cat "$H/.config/oncepad/notes/sentinel.json")" = '{"id":"stable-sentinel"}' ] && pass "正式版哨兵笔记未被改动" || fail "正式版哨兵笔记被改动"
 [ "$(cat "$H/.config/oncepad/config.json")" = '{"shortcut":"Ctrl+Alt+STABLE"}' ] && pass "正式版 config.json 未被改动" || fail "正式版 config.json 被改动"
 [ "$(find "$H/.config/oncepad" -type f | wc -l)" = "2" ] && pass "正式版目录内没有新增文件" || { fail "正式版目录内出现新文件："; find "$H/.config/oncepad" -type f; }
-kill -- -$APP_JOB 2>/dev/null; sleep 1
+# 按 PID 树终止（xvfb-run → Xvfb、electron），并验证确实清干净——残留进程会让下一次冒烟随机失败
+oncepad_kill_tree "$APP_JOB"
+if oncepad_wait_dead 5 "$APP_JOB"; then pass "应用进程树已全部退出（无残留）"; else fail "应用进程未能终止（PID $APP_JOB）"; fi
+LEFTOVER=$(ps -eo args | grep -cE "[o]ncepad-test --no-sandbox|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run")
+[ "$LEFTOVER" = "0" ] && pass "没有残留的 electron / Xvfb 进程" || fail "有 $LEFTOVER 个残留进程"
 
 echo; [ "$FAIL" = "0" ] && echo "全部通过（日志：$WORK）" || echo "存在失败项（日志：$WORK）"
 exit $FAIL

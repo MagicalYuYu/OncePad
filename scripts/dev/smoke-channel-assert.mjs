@@ -54,6 +54,12 @@ if (channel === 'stable') {
   await check('标题栏显示测试版徽标', async () => typeof badge === 'string' && badge.length > 0)
   await check('默认快捷键与正式版不同（Alt+Shift+Q）', async () => (await evaluate(port, 'window.electronAPI.getConfig().then(c => c.shortcut)')) === 'Alt+Shift+Q')
 
+  // H-2：「恢复默认快捷键」必须回到**本渠道**的默认值。渲染层曾写死 Alt+Q，测试版里一点就抢正式版的组合键。
+  // 先把快捷键改成一个自定义值，再走「恢复默认」，断言回到 Alt+Shift+Q（且磁盘配置同步）。
+  await evaluate(port, "window.electronAPI.setShortcut('Ctrl+Alt+K9').then(() => window.electronAPI.resetShortcut())")
+  const afterReset = await evaluate(port, 'window.electronAPI.getConfig().then(c => c.shortcut)')
+  await check('「恢复默认快捷键」回到测试版默认值，而不是正式版的 Alt+Q', async () => afterReset === 'Alt+Shift+Q')
+
   // 打开设置 → 通用页：不应出现「开机自启」
   await evaluate(port, "document.querySelector('.btn.btn-settings').click(); true")
   await sleep(600)

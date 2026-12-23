@@ -22,8 +22,8 @@ start_app() {
   local home=$1 port=$2
   shift 2
   mkdir -p "$home"
-  # setsid：每次启动独立进程组，结束时 kill 整组（否则 xvfb-run 留下孤儿 Xvfb）
-  HOME="$home" setsid xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port="$port" "$@" >"$home.out.log" 2>"$home.err.log" &
+  # 沙箱启动（见 lib.sh）：env -i 让 env 自身成为进程组组长，结束时 kill -- -$! 带走整组；不要再套 setsid
+  oncepad_run_in_sandbox "$home" xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port="$port" "$@" >"$home.out.log" 2>"$home.err.log" &
   APP_PIDS+=($!)
   local i
   for i in $(seq 1 30); do
@@ -34,7 +34,9 @@ start_app() {
 }
 stop_apps() {
   local p
-  for p in "${APP_PIDS[@]:-}"; do kill -- -"$p" 2>/dev/null; done
+  for p in "${APP_PIDS[@]:-}"; do oncepad_kill_tree "$p"; done
+  for p in "${APP_PIDS[@]:-}"; do oncepad_wait_dead 5 "$p"; done
+  APP_PIDS=()
   pkill -f "remote-debugging-port=93[0-9][0-9]" 2>/dev/null
   sleep 1
 }
@@ -45,6 +47,7 @@ pkill -f "remote-debugging-port=93[0-9][0-9]" 2>/dev/null
 sleep 1
 
 cd "$ROOT"
+source "$ROOT/scripts/dev/lib.sh"
 
 note "1. 构建正式渠道"
 npm run build >"$WORK/build-stable.log" 2>&1 && pass "正式渠道构建成功" || { fail "正式渠道构建失败（见 $WORK/build-stable.log）"; tail -20 "$WORK/build-stable.log"; }
@@ -93,7 +96,7 @@ stop_apps
 note "5. 护栏：测试版被指向正式版目录"
 H3="$WORK/home-guard"
 mkdir -p "$H3"
-HOME="$H3" timeout 12 xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port=9333 --user-data-dir="$H3/.config/oncepad" >"$H3.out.log" 2>"$H3.err.log" &
+oncepad_run_in_sandbox "$H3" timeout 12 xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port=9333 --user-data-dir="$H3/.config/oncepad" >"$H3.out.log" 2>"$H3.err.log" &
 GPID=$!
 sleep 6
 PAGES=$(curl -sS -m 2 http://127.0.0.1:9333/json 2>/dev/null | grep -c '"type": *"page"')
@@ -102,6 +105,9 @@ cat "$H3.out.log" "$H3.err.log" 2>/dev/null | grep -q '测试版拒绝启动' &&
 [ "${PAGES:-0}" = "0" ] && pass "护栏触发后没有创建任何窗口" || fail "护栏触发后仍然创建了窗口"
 APP_FILES=$(find "$H3/.config/oncepad" -maxdepth 2 \( -name 'config.json' -o -name 'history.json' -o -name 'tags.json' -o -name 'workspaces.json' -o -name 'recent-files.json' -o -path '*/notes/*' \) 2>/dev/null | wc -l)
 [ "$APP_FILES" = "0" ] && pass "正式版目录内没有任何应用数据文件被写入" || { fail "正式版目录内出现了应用数据文件："; find "$H3/.config/oncepad" -maxdepth 2 -type f | head; }
+
+LEFTOVER=$(ps -eo args | grep -cE "[o]ncepad/node_modules/electron/dist/electron /home|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run")
+[ "$LEFTOVER" = "0" ] && pass "没有残留的 electron / Xvfb 进程" || { fail "有 $LEFTOVER 个残留进程"; FAIL=1; }
 
 note "结果"
 if [ "$FAIL" = "0" ]; then echo "全部通过。日志目录：$WORK"; else echo "存在失败项。日志目录：$WORK"; fi

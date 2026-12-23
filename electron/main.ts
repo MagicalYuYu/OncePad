@@ -477,7 +477,9 @@ function loadConfig(): Config {
       notes: true,
       settings: true,
       recentFiles: true,
-      copyPath: true,
+      // 「复制文件路径」按钮 v1.3.0 起设计为默认隐藏——与读盘分支（=== true 才显示）、
+      // set-navbar-button 的兜底、渲染层初值保持一致。此处曾误写为 true，会让全新安装的正式版显示该按钮（红队 M-3）。
+      copyPath: false,
     },
     // v1.2.0 P0-A：默认直接用系统浏览器打开链接
     linkClickBehavior: 'direct',
@@ -1638,13 +1640,16 @@ function registerShortcut(config: Config) {
   if (!config.shortcut) return
   // globalShortcut.register() 被占用时不抛异常、只返回 false
   // （最常见的原因：另一个程序——例如正在运行的正式版——已经注册了同一组合键）。
+  // 与 v1.3.2 行为一致：register() 被占用时返回 false（不抛异常），这种情况**不**回退到默认键——
+  // 用户为避开冲突而自定义的组合键，失败后不应被悄悄换成默认键。只有抛异常（非法组合键等）才用备用键。
   let registered = false
+  let threw = false
   try {
     registered = globalShortcut.register(config.shortcut, toggleWindow)
   } catch {
-    registered = false
+    threw = true
   }
-  if (!registered && config.shortcut !== DEFAULT_TOGGLE_SHORTCUT) {
+  if (threw && config.shortcut !== DEFAULT_TOGGLE_SHORTCUT) {
     // 备用组合键（正式版与测试版的默认值不同，见 channel.ts）
     try {
       registered = globalShortcut.register(DEFAULT_TOGGLE_SHORTCUT, toggleWindow)
@@ -1653,10 +1658,10 @@ function registerShortcut(config: Config) {
     }
   }
   if (!registered) {
-    writeErrorLog(
-      'ERROR',
-      `全局快捷键注册失败：${config.shortcut}（备用 ${DEFAULT_TOGGLE_SHORTCUT} 也失败）——组合键可能已被其它程序占用，请到设置里换一个。`
-    )
+    // 被占用与非法组合键是两种不同的故障，日志要能区分；备用键没尝试过就不要说「也失败」
+    const reason = threw ? '组合键无效或不被系统接受' : '组合键已被其它程序占用'
+    const fallback = threw ? `，备用 ${DEFAULT_TOGGLE_SHORTCUT} ${registered ? '已启用' : '也失败'}` : ''
+    writeErrorLog('ERROR', `全局快捷键注册失败：${config.shortcut}（${reason}${fallback}）——请到设置里换一个。`)
   }
 }
 
@@ -1803,6 +1808,15 @@ app.whenReady().then(() => {
     saveConfig(config)
     registerShortcut(config)
     return true
+  })
+  // 把唤起/隐藏的全局快捷键重置为**本渠道**的默认值并返回该值。
+  // 默认值只在 channel.ts 定义一处：渲染层不再持有副本（它原先写死 Alt+Q，在测试版里会抢正式版的组合键——红队 H-2）。
+  ipcMain.handle('reset-shortcut', () => {
+    const config = loadConfig()
+    config.shortcut = DEFAULT_TOGGLE_SHORTCUT
+    saveConfig(config)
+    registerShortcut(config)
+    return config.shortcut
   })
 
   ipcMain.handle('set-local-shortcut', (_event, name: string, shortcut: string) => {

@@ -180,6 +180,8 @@ export interface ElectronAPI {
   appChannel: 'stable' | 'test'
   getConfig: () => Promise<AppConfig>
   setShortcut: (shortcut: string) => Promise<boolean>
+  /** 把唤起快捷键重置为当前渠道的默认值，返回新的快捷键 */
+  resetShortcut: () => Promise<string>
   setLocalShortcut: (name: 'new' | 'copy' | 'recentFiles', shortcut: string) => Promise<boolean>
   setAlwaysOnTop: (alwaysOnTop: boolean) => Promise<boolean>
   setIndent: (indentType: string, indentSize: number) => Promise<void>
