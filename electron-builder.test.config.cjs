@@ -72,8 +72,11 @@ module.exports = {
   mac: { ...base.mac, icon: path.join(__dirname, 'build/test/icon.iconset') },
   linux: { ...base.linux, icon: path.join(__dirname, 'build/test/icon.png') },
 
+  // 不展开 base.extraResources：它那条把**正式版**的蓝色托盘图标复制为 tray-icon.png，
+  // 和测试版的那条目标同名，两条并存时测试包里会带着正式版的托盘图标。
+  // 源文件也不能与 mac.icon 指向的 icon.iconset 目录共用——Windows 上 electron-builder 读取图标目录期间
+  // 再从同一目录 copyfile 会 EBUSY（2026-12-23 CI 首跑实测），所以托盘图标单独放一份。
   extraResources: [
-    ...base.extraResources,
-    { from: 'build/test/icon.iconset/icon_32x32.png', to: 'tray-icon.png' },
+    { from: 'build/test/tray-icon.png', to: 'tray-icon.png' },
   ],
 }

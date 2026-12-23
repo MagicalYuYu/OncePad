@@ -59,6 +59,8 @@ def main():
         for name in NAMES[s]:
             img.save(os.path.join(ICONSET, name), optimize=True)
     images[512].save(os.path.join(OUT_DIR, 'icon.png'), optimize=True)
+    # 托盘图标单独一份（不与 icon.iconset 共用源文件，见 electron-builder.test.config.cjs 的 extraResources 说明）
+    images[32].save(os.path.join(OUT_DIR, 'tray-icon.png'), optimize=True)
     # Windows ICO：与原 icon.ico 相同的多尺寸组合
     images[256].save(os.path.join(OUT_DIR, 'icon.ico'), format='ICO',
                      sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])

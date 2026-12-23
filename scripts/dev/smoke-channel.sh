@@ -106,8 +106,14 @@ cat "$H3.out.log" "$H3.err.log" 2>/dev/null | grep -q '测试版拒绝启动' &&
 APP_FILES=$(find "$H3/.config/oncepad" -maxdepth 2 \( -name 'config.json' -o -name 'history.json' -o -name 'tags.json' -o -name 'workspaces.json' -o -name 'recent-files.json' -o -path '*/notes/*' \) 2>/dev/null | wc -l)
 [ "$APP_FILES" = "0" ] && pass "正式版目录内没有任何应用数据文件被写入" || { fail "正式版目录内出现了应用数据文件："; find "$H3/.config/oncepad" -maxdepth 2 -type f | head; }
 
-LEFTOVER=$(ps -eo args | grep -cE "[o]ncepad/node_modules/electron/dist/electron /home|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run")
-[ "$LEFTOVER" = "0" ] && pass "没有残留的 electron / Xvfb 进程" || { fail "有 $LEFTOVER 个残留进程"; FAIL=1; }
+# 开发版的 electron 路径不能写死 /home（CI 上是 /home/runner、服务器上是 /home/ruoyu）
+LEFTOVER_LIST=$(ps -eo pid,ppid,args | grep -E "[e]lectron/dist/electron .*--remote-debugging-port=93|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run|[/]bin/sh /usr/bin/xvfb-run.*oncepad" | grep -v "smoke-channel" || true)
+LEFTOVER=$(printf '%s' "$LEFTOVER_LIST" | grep -c . || true)
+if [ "$LEFTOVER" = "0" ]; then
+  pass "没有残留的 electron / Xvfb 进程"
+else
+  fail "有 $LEFTOVER 个残留进程："; printf '%s\n' "$LEFTOVER_LIST" | sed 's/^/      /'; FAIL=1
+fi
 
 note "结果"
 if [ "$FAIL" = "0" ]; then echo "全部通过。日志目录：$WORK"; else echo "存在失败项。日志目录：$WORK"; fi

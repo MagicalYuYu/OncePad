@@ -69,8 +69,16 @@ SHORTCUT=$(node scripts/dev/cdp.mjs $PORT 'window.electronAPI.getConfig().then(c
 # 按 PID 树终止（xvfb-run → Xvfb、electron），并验证确实清干净——残留进程会让下一次冒烟随机失败
 oncepad_kill_tree "$APP_JOB"
 if oncepad_wait_dead 5 "$APP_JOB"; then pass "应用进程树已全部退出（无残留）"; else fail "应用进程未能终止（PID $APP_JOB）"; fi
-LEFTOVER=$(ps -eo args | grep -cE "[o]ncepad-test --no-sandbox|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run")
-[ "$LEFTOVER" = "0" ] && pass "没有残留的 electron / Xvfb 进程" || fail "有 $LEFTOVER 个残留进程"
+# 排除掉本脚本自身的命令行（它在 CI 里可能带有 oncepad 字样），只数「不是本脚本」的进程
+LEFTOVER_LIST=$(ps -eo pid,ppid,args | grep -E "[o]ncepad-test --no-sandbox|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run|[/]bin/sh /usr/bin/xvfb-run.*oncepad" | grep -v "smoke-packaged-test" || true)
+LEFTOVER=$(printf '%s' "$LEFTOVER_LIST" | grep -c . || true)
+if [ "$LEFTOVER" = "0" ]; then
+  pass "没有残留的 electron / Xvfb 进程"
+else
+  fail "有 $LEFTOVER 个残留进程："
+  # 把进程打出来，CI 上才看得到是什么（服务器上复现不出来）
+  printf '%s\n' "$LEFTOVER_LIST" | sed 's/^/      /'
+fi
 
 echo; [ "$FAIL" = "0" ] && echo "全部通过（日志：$WORK）" || echo "存在失败项（日志：$WORK）"
 exit $FAIL
