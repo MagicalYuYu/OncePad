@@ -60,3 +60,22 @@ oncepad_wait_dead() {
   for pid in "$@"; do kill -9 "$pid" 2>/dev/null; done
   return 1
 }
+
+# oncepad_kill_by_exe <可执行文件路径>：按可执行文件路径清掉所有仍在运行的进程（含被挂到 PID 1 的孤儿），
+# 把杀掉的 PID 写到标准输出（一行一个），调用方可据此断言这一遍是否真的生效。
+# 为什么需要它：Electron 主进程 fork 出的子进程在父进程退出后可能被 reparent 到 PID 1，
+# oncepad_kill_tree 按父子关系递归时已经找不到它们
+# （2026-12-23 CI 实测：主进程已退出，仍剩一个 ppid=1 的 oncepad-test 进程）。
+# 匹配规则：args 的第一个字段必须正好是该路径（ps 输出先剥掉 pid 列再比），不会误伤同名的其它程序，
+# 也不会匹配到命令行里恰好含有该路径的 grep/bash 自身。
+oncepad_kill_by_exe() {
+  local exe=$1 line pid args
+  while IFS= read -r line; do
+    pid=${line%% *}
+    args=${line#* }
+    if [ "$args" = "$exe" ] || [ "${args#"$exe" }" != "$args" ]; then
+      kill "$pid" 2>/dev/null && printf '%s\n' "$pid"
+    fi
+  done < <(ps -eo pid=,args= | sed -E 's/^ *//')
+  return 0
+}

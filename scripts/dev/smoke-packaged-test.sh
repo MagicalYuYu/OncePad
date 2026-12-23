@@ -66,9 +66,12 @@ SHORTCUT=$(node scripts/dev/cdp.mjs $PORT 'window.electronAPI.getConfig().then(c
 [ "$(cat "$H/.config/oncepad/notes/sentinel.json")" = '{"id":"stable-sentinel"}' ] && pass "正式版哨兵笔记未被改动" || fail "正式版哨兵笔记被改动"
 [ "$(cat "$H/.config/oncepad/config.json")" = '{"shortcut":"Ctrl+Alt+STABLE"}' ] && pass "正式版 config.json 未被改动" || fail "正式版 config.json 被改动"
 [ "$(find "$H/.config/oncepad" -type f | wc -l)" = "2" ] && pass "正式版目录内没有新增文件" || { fail "正式版目录内出现新文件："; find "$H/.config/oncepad" -type f; }
-# 按 PID 树终止（xvfb-run → Xvfb、electron），并验证确实清干净——残留进程会让下一次冒烟随机失败
+# 按 PID 树终止（xvfb-run → Xvfb、electron），再按可执行路径清掉被挂到 PID 1 的孤儿，最后验证确实清干净。
+# 只杀树不够：Electron 子进程在父进程退出后可能被 reparent（2026-12-23 CI 实测），按路径再扫一遍。
 oncepad_kill_tree "$APP_JOB"
-if oncepad_wait_dead 5 "$APP_JOB"; then pass "应用进程树已全部退出（无残留）"; else fail "应用进程未能终止（PID $APP_JOB）"; fi
+oncepad_kill_by_exe "$EXE"
+oncepad_wait_dead 5 "$APP_JOB" >/dev/null 2>&1 || true
+if kill -0 "$APP_JOB" 2>/dev/null; then fail "应用进程未能终止（PID $APP_JOB）"; else pass "应用进程树已全部退出（无残留）"; fi
 # 排除掉本脚本自身的命令行（它在 CI 里可能带有 oncepad 字样），只数「不是本脚本」的进程
 LEFTOVER_LIST=$(ps -eo pid,ppid,args | grep -E "[o]ncepad-test --no-sandbox|[X]vfb :[0-9]+ -screen 0 1280x800x24 -nolisten tcp -auth /tmp/xvfb-run|[/]bin/sh /usr/bin/xvfb-run.*oncepad" | grep -v "smoke-packaged-test" || true)
 LEFTOVER=$(printf '%s' "$LEFTOVER_LIST" | grep -c . || true)
