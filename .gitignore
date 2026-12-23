@@ -9,3 +9,6 @@ dist-renderer/
 release/
 release-download/
 release-v*/
+
+# 测试版打包产物（与正式版 release/ 分开放置）
+release-test/
