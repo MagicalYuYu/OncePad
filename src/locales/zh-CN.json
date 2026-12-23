@@ -45,6 +45,7 @@
     "chars": "{{count}} 字符",
     "lines": "{{count}} 行",
     "outline": "大纲",
+    "linkOpenConfirm": "是否使用系统浏览器打开此链接？",
     "pathCopied": "路径已复制"
   },
   "notes": {
