@@ -1,0 +1,69 @@
+name: Test build
+
+# 打「测试版」安装包：与正式版并存（独立 appId / 安装目录 / 数据目录 / 图标 / 快捷键，不注册文件关联）。
+# 产物作为 workflow artifact 下载，不创建 GitHub Release——避免和正式发布混淆。
+# 隔离机制见 electron/channel.ts（数据层）与 electron-builder.test.config.cjs（系统层）。
+
+on:
+  workflow_dispatch:        # 在 Actions 页面手动点
+    inputs:
+      note:
+        description: '这次测试包的说明（会写进 artifact 名）'
+        required: false
+        default: ''
+  push:
+    branches:
+      - 'test-build/**'      # 推到以 test-build/ 开头的分支也自动打
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+          - os: macos-latest
+            platform: mac
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 一条命令完成：类型检查 → 单元测试 → 测试渠道构建 → 打包 → 恢复正式渠道产物。
+      # 必须用它而不是直接调 electron-builder：electron-builder 不跑 vite，只打包已有的 dist-*；
+      # 漏掉构建步骤会打出「叫测试版、但渠道常量是 stable」的包（数据目录会指向正式版）。
+      - name: Build and package (test channel)
+        run: node scripts/build-test.mjs --${{ matrix.platform }}
+        shell: bash
+
+      # Linux 上对已打包的产物做无头验收（需要 Xvfb，ubuntu-latest 自带）。
+      # 先打一个 --dir 形式的免安装目录供冒烟脚本启动；放在上传之前——冒烟失败就不产出可下载的包。
+      - name: Smoke test — unpacked dir (Linux only)
+        if: matrix.platform == 'linux'
+        run: node scripts/build-test.mjs --linux --dir --skip-tests
+        shell: bash
+
+      - name: Smoke test — assertions (Linux only)
+        if: matrix.platform == 'linux'
+        run: bash scripts/dev/smoke-packaged-test.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: oncepad-test-${{ matrix.platform }}${{ github.event.inputs.note && format('-{0}', github.event.inputs.note) || '' }}
+          path: release-test/*
+          if-no-files-found: error
+          retention-days: 30

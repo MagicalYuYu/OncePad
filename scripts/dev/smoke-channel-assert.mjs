@@ -11,7 +11,6 @@ if (channel !== 'stable' && channel !== 'test') {
 }
 const port = Number(portStr)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
 const results = []
 async function check(name, fn) {
   try {
@@ -20,6 +19,27 @@ async function check(name, fn) {
   } catch (e) {
     results.push({ name, ok: false, value: `抛错：${e.message}` })
   }
+}
+
+// CDP 端点出现 ≠ 页面已挂载完。机器忙时 React 可能还没渲染标题栏，直接断言会随机失败。
+// 这里等到「标题栏 + 编辑器都在」再开始，最长 20 秒。
+const READY = "!!(document.querySelector('.titlebar') && document.querySelector('textarea.editor, .cm-editor'))"
+const deadline = Date.now() + 20000
+let ready = false
+while (Date.now() < deadline) {
+  try {
+    if ((await evaluate(port, READY)) === true) {
+      ready = true
+      break
+    }
+  } catch {
+    // 页面尚未就绪，继续等
+  }
+  await sleep(250)
+}
+if (!ready) {
+  console.error('FAIL  页面在 20 秒内没有挂载完成（标题栏/编辑器未出现）')
+  process.exit(1)
 }
 
 await check('渲染进程拿到的渠道常量正确', async () => (await evaluate(port, 'window.electronAPI.appChannel')) === channel)

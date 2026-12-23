@@ -22,7 +22,8 @@ start_app() {
   local home=$1 port=$2
   shift 2
   mkdir -p "$home"
-  HOME="$home" xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port="$port" "$@" >"$home.out.log" 2>"$home.err.log" &
+  # setsid：每次启动独立进程组，结束时 kill 整组（否则 xvfb-run 留下孤儿 Xvfb）
+  HOME="$home" setsid xvfb-run -a -s "-screen 0 1280x800x24" "$ELECTRON" "$ROOT" --no-sandbox --remote-debugging-port="$port" "$@" >"$home.out.log" 2>"$home.err.log" &
   APP_PIDS+=($!)
   local i
   for i in $(seq 1 30); do
@@ -33,11 +34,15 @@ start_app() {
 }
 stop_apps() {
   local p
-  for p in "${APP_PIDS[@]:-}"; do kill "$p" 2>/dev/null; done
+  for p in "${APP_PIDS[@]:-}"; do kill -- -"$p" 2>/dev/null; done
   pkill -f "remote-debugging-port=93[0-9][0-9]" 2>/dev/null
   sleep 1
 }
 trap stop_apps EXIT
+
+# 固定端口 + 上一次运行残留的进程 = 连到旧实例或端口被占。启动前清掉所有本脚本用过的端口上的残留进程。
+pkill -f "remote-debugging-port=93[0-9][0-9]" 2>/dev/null
+sleep 1
 
 cd "$ROOT"
 
@@ -100,4 +105,13 @@ APP_FILES=$(find "$H3/.config/oncepad" -maxdepth 2 \( -name 'config.json' -o -na
 
 note "结果"
 if [ "$FAIL" = "0" ]; then echo "全部通过。日志目录：$WORK"; else echo "存在失败项。日志目录：$WORK"; fi
+
+# 收尾：把构建产物恢复为正式渠道。本脚本最后构建的是测试渠道；若不恢复，之后直接跑 electron-builder
+# 会打出一个「渠道常量是 test、数据目录指向 OncePad-Test」的正式包。失败也要恢复，所以放在 exit 之前无条件执行。
+if npm run build >"$WORK/restore-stable.log" 2>&1 && grep -q '"Alt+Q"' dist-electron/main.js; then
+  [ "$FAIL" = "0" ] && echo "已恢复正式渠道产物"
+else
+  echo "FAIL  未能恢复正式渠道产物（见 $WORK/restore-stable.log）——打包前请手动执行 npm run build"
+  FAIL=1
+fi
 exit $FAIL

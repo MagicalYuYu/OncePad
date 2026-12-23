@@ -40,21 +40,32 @@ EOF
 [ ${PIPESTATUS[0]} -eq 0 ] || FAIL=1
 
 echo "== 2. 启动并断言数据隔离（正式版目录里预置哨兵文件）=="
+# 固定端口 + 上一次运行残留的进程 = 连到旧实例或端口被占。启动前确认端口空闲、无残留进程。
+PORT=9391
+pkill -f "remote-debugging-port=${PORT}\b" 2>/dev/null
+sleep 1
+if curl -sS -m 2 "http://127.0.0.1:${PORT}/json" >/dev/null 2>&1; then
+  fail "端口 ${PORT} 已被占用（上一次运行的进程未退出？）"
+  exit 1
+fi
 H="$WORK/home"
 mkdir -p "$H/.config/oncepad/notes"
 echo '{"id":"stable-sentinel"}' >"$H/.config/oncepad/notes/sentinel.json"
 echo '{"shortcut":"Ctrl+Alt+STABLE"}' >"$H/.config/oncepad/config.json"
-HOME="$H" xvfb-run -a -s "-screen 0 1280x800x24" "$EXE" --no-sandbox --remote-debugging-port=9391 >"$WORK/out.log" 2>"$WORK/err.log" &
-for _ in $(seq 1 40); do sleep 1; curl -sS -m 2 http://127.0.0.1:9391/json 2>/dev/null | grep -q '"page"' && break; done
-node scripts/dev/smoke-channel-assert.mjs test 9391 2>&1 | grep -v "UNDICI\|trace-warnings" | sed 's/^/      /'
+# setsid：让 xvfb-run（及其子进程 Xvfb、electron）成为独立进程组，结束时 kill 整组——否则会留下孤儿 Xvfb
+HOME="$H" setsid xvfb-run -a -s "-screen 0 1280x800x24" "$EXE" --no-sandbox --remote-debugging-port=$PORT >"$WORK/out.log" 2>"$WORK/err.log" &
+APP_JOB=$!
+for _ in $(seq 1 40); do sleep 1; curl -sS -m 2 http://127.0.0.1:$PORT/json 2>/dev/null | grep -q '"page"' && break; done
+kill -0 $APP_JOB 2>/dev/null && pass "应用进程已启动并存活" || { fail "应用进程启动后退出（见 $WORK/err.log）"; cat "$WORK/err.log" | grep -v "UNDICI\|trace-warnings" | head -5; }
+node scripts/dev/smoke-channel-assert.mjs test $PORT 2>&1 | grep -v "UNDICI\|trace-warnings" | sed 's/^/      /'
 [ ${PIPESTATUS[0]} -eq 0 ] && pass "已打包测试版的界面断言全部通过" || fail "界面断言有失败"
-SHORTCUT=$(node scripts/dev/cdp.mjs 9391 'window.electronAPI.getConfig().then(c => c.shortcut)' 2>/dev/null)
+SHORTCUT=$(node scripts/dev/cdp.mjs $PORT 'window.electronAPI.getConfig().then(c => c.shortcut)' 2>/dev/null)
 [ "$SHORTCUT" = '"Alt+Shift+Q"' ] && pass "读到的是测试版自己的配置（Alt+Shift+Q），不是正式版的 Ctrl+Alt+STABLE" || fail "快捷键异常：$SHORTCUT"
 [ -d "$H/.config/OncePad-Test" ] && pass "测试版数据目录已创建" || fail "测试版数据目录未创建"
 [ "$(cat "$H/.config/oncepad/notes/sentinel.json")" = '{"id":"stable-sentinel"}' ] && pass "正式版哨兵笔记未被改动" || fail "正式版哨兵笔记被改动"
 [ "$(cat "$H/.config/oncepad/config.json")" = '{"shortcut":"Ctrl+Alt+STABLE"}' ] && pass "正式版 config.json 未被改动" || fail "正式版 config.json 被改动"
 [ "$(find "$H/.config/oncepad" -type f | wc -l)" = "2" ] && pass "正式版目录内没有新增文件" || { fail "正式版目录内出现新文件："; find "$H/.config/oncepad" -type f; }
-kill %1 2>/dev/null; sleep 1
+kill -- -$APP_JOB 2>/dev/null; sleep 1
 
 echo; [ "$FAIL" = "0" ] && echo "全部通过（日志：$WORK）" || echo "存在失败项（日志：$WORK）"
 exit $FAIL

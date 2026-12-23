@@ -20,8 +20,9 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          # 与 Electron 28 内置 Node（18.x）不同：这里跑的是开发工具链（vitest 3 / vite 5）
-          node-version: 20
+          # 这里跑的是开发工具链（vitest 3 / jsdom 31 / vite 5），与 Electron 28 内置的 Node 18 无关。
+          # jsdom 31 要求 Node ^22.22.2——用 Node 20 会让 npm ci 直接失败（2026-12-23 实测）。
+          node-version: 22
           cache: npm
 
       - run: npm ci
